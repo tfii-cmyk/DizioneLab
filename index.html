@@ -1,0 +1,305 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DizioneLab Professional</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5fa;color:#172033;font-family:Arial,sans-serif;line-height:1.6}
+header{background:#172554;color:white;padding:30px 20px;text-align:center}
+header h1{margin:0;font-size:32px}
+main{max-width:900px;margin:25px auto;padding:0 15px}
+.card{background:white;border-radius:15px;padding:22px;margin-bottom:18px;box-shadow:0 3px 14px #0000000c}
+h2{font-size:21px;margin-top:0}
+button,select,textarea{font:inherit}
+button{border:0;border-radius:9px;padding:12px 16px;background:#2457d6;color:white;font-weight:bold;cursor:pointer;margin:4px}
+button:disabled{opacity:.5}
+.secondary{background:#e8edf7;color:#172554}
+select,textarea{width:100%;padding:11px;border:1px solid #ccd3e0;border-radius:9px}
+.target{font-size:25px;font-weight:bold;color:#172554;background:#f0f4ff;padding:18px;border-radius:10px;margin:15px 0}
+.tip{background:#fff7e8;padding:13px;border-radius:9px}
+.status{background:#edf1f8;padding:12px;border-radius:9px;margin:12px 0}
+.result{background:#f5f7fa;padding:14px;border-radius:9px;min-height:55px;white-space:pre-wrap}
+.actions{display:flex;flex-wrap:wrap;gap:5px}
+.small{font-size:13px;color:#687386}
+.metric{font-size:27px;font-weight:bold;color:#2457d6}
+</style>
+</head>
+<body>
+
+<header>
+<h1>DizioneLab Professional</h1>
+<p>Laboratorio di dizione italiana standard</p>
+</header>
+
+<main>
+
+<div class="card">
+<h2>1. Scegli il tuo esercizio</h2>
+<select id="category">
+<option value="all">Tutti gli esercizi</option>
+<option value="vocali">Vocali aperte e chiuse</option>
+<option value="consonanti">Consonanti e doppie</option>
+<option value="accento">Accento e ritmo</option>
+<option value="lettura">Lettura espressiva</option>
+</select>
+
+<p id="counter" class="small"></p>
+<div id="target" class="target"></div>
+
+<div class="tip">
+<strong>Obiettivo dell'esercizio:</strong>
+<p id="tip"></p>
+</div>
+
+<p><strong>ISTRUZIONI:</strong> ascolta la voce modello, leggi la frase mostrata sullo schermo e registrati. Alla fine potrai riascoltare la tua voce e confrontare il testo riconosciuto.</p>
+
+<div class="actions">
+<button id="speak">▶ Ascolta il modello</button>
+<button id="record">● Inizia a registrare</button>
+<button id="stop" class="secondary" disabled>■ Termina</button>
+<button id="next" class="secondary">Prossimo esercizio →</button>
+</div>
+
+<div id="status" class="status">Pronto. Premi «Ascolta il modello» per iniziare.</div>
+</div>
+
+<div class="card">
+<h2>2. La tua voce</h2>
+<p>La frase riconosciuta dal sistema apparirà qui:</p>
+<div id="transcript" class="result">In attesa della registrazione.</div>
+<audio id="audio" controls style="width:100%;margin-top:12px;display:none"></audio>
+<button id="compare" disabled>Confronta con il modello</button>
+</div>
+
+<div class="card">
+<h2>3. Risultato</h2>
+<div class="metric" id="score">—</div>
+<p id="feedback">Completa un esercizio per ottenere il confronto.</p>
+<p class="small">Il punteggio misura la somiglianza tra il testo pronunciato e quello riconosciuto dal browser. Non è una misurazione scientifica della pronuncia.</p>
+</div>
+
+<div class="card">
+<h2>4. Note personali</h2>
+<textarea id="notes" rows="5" placeholder="Scrivi qui le parole da ripetere e le difficoltà riscontrate..."></textarea>
+</div>
+
+<div class="card">
+<h2>Compatibilità</h2>
+<p id="compat" class="small"></p>
+<p class="small">Per registrare e riconoscere la voce, autorizza il microfono. Il riconoscimento vocale funziona soprattutto su Chrome ed Edge e può richiedere una connessione Internet.</p>
+</div>
+
+</main>
+
+<script>
+"use strict";
+
+const exercises=[
+{cat:"vocali",text:"La pesca matura profuma di estate.",tip:"Concentrati sulla vocale tonica di pesca. Ascolta attentamente il modello."},
+{cat:"vocali",text:"Il vento fresco attraversa la valle.",tip:"Articola chiaramente le vocali, senza appiattirle."},
+{cat:"vocali",text:"La rosa rossa cresce vicino alla porta.",tip:"Presta attenzione alle vocali toniche e alla qualità della o."},
+{cat:"consonanti",text:"La palla gialla rimbalza sulla collina.",tip:"Pronuncia bene le consonanti doppie: palla, gialla e collina."},
+{cat:"consonanti",text:"Sopra il tavolo c'è una tazza azzurra.",tip:"Articola con precisione tutte le consonanti."},
+{cat:"accento",text:"Vorrei parlare con calma, chiarezza e precisione.",tip:"Dai rilievo alla sillaba accentata e mantieni un ritmo regolare."},
+{cat:"accento",text:"Quando leggo, rispetto le pause e il senso della frase.",tip:"Rispetta le pause e non correre durante la lettura."},
+{cat:"lettura",text:"La voce accompagna il pensiero: ogni parola merita spazio, misura e intenzione.",tip:"Leggi con naturalezza, dando significato alle parole importanti."}
+];
+
+let index=0;
+let recognition=null;
+let recorder=null;
+let chunks=[];
+let audioURL=null;
+let transcript="";
+
+const $=id=>document.getElementById(id);
+
+function filtered(){
+ const cat=$("category").value;
+ return exercises.map((e,i)=>({e,i})).filter(x=>cat==="all"||x.e.cat===cat);
+}
+
+function render(){
+ const list=filtered();
+ if(!list.some(x=>x.i===index))index=list[0].i;
+ const e=exercises[index];
+ $("target").textContent=e.text;
+ $("tip").textContent=e.tip;
+ $("counter").textContent="Esercizio "+(list.findIndex(x=>x.i===index)+1)+" di "+list.length;
+ $("transcript").textContent="In attesa della registrazione.";
+ $("score").textContent="—";
+ $("feedback").textContent="Completa un esercizio per ottenere il confronto.";
+ transcript="";
+ $("compare").disabled=true;
+}
+
+function setStatus(message){
+ $("status").textContent=message;
+}
+
+function speak(){
+ if(!window.speechSynthesis){
+  setStatus("La sintesi vocale non è disponibile in questo browser.");
+  return;
+ }
+ speechSynthesis.cancel();
+ const utterance=new SpeechSynthesisUtterance(exercises[index].text);
+ utterance.lang="it-IT";
+ utterance.rate=0.85;
+ const voices=speechSynthesis.getVoices();
+ const italian=voices.find(v=>v.lang.toLowerCase().startsWith("it"));
+ if(italian)utterance.voice=italian;
+ utterance.onerror=()=>setStatus("Errore nella riproduzione della voce.");
+ speechSynthesis.speak(utterance);
+ setStatus("Ascolta attentamente la frase modello.");
+}
+
+function startRecognition(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){
+  setStatus("Riconoscimento vocale non supportato. Puoi comunque registrare e riascoltare la voce.");
+  return;
+ }
+ recognition=new SR();
+ recognition.lang="it-IT";
+ recognition.continuous=true;
+ recognition.interimResults=true;
+
+ recognition.onresult=e=>{
+  let finalText="";
+  let interim="";
+  for(let i=e.resultIndex;i<e.results.length;i++){
+   if(e.results[i].isFinal)finalText+=e.results[i][0].transcript+" ";
+   else interim+=e.results[i][0].transcript;
+  }
+  transcript=(transcript+" "+finalText).trim();
+  $("transcript").textContent=(transcript+" "+interim).trim();
+  $("compare").disabled=!transcript;
+ };
+
+ recognition.onerror=e=>{
+  setStatus("Errore microfono o riconoscimento: "+e.error+". Controlla i permessi.");
+ };
+
+ recognition.onend=()=>{
+  $("record").disabled=false;
+  $("stop").disabled=true;
+  $("compare").disabled=!transcript;
+ };
+
+ try{
+  recognition.start();
+  $("record").disabled=true;
+  $("stop").disabled=false;
+  setStatus("Ti ascolto. Leggi ad alta voce la frase mostrata sopra.");
+ }catch(e){
+  setStatus("Non riesco ad avviare il riconoscimento. Riprova.");
+ }
+}
+
+async function startRecording(){
+ transcript="";
+ chunks=[];
+ $("transcript").textContent="Sto ascoltando...";
+ startRecognition();
+
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+  setStatus("Registrazione audio non disponibile su questo browser o dispositivo.");
+  return;
+ }
+
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  recorder=new MediaRecorder(stream);
+  recorder.ondataavailable=e=>{
+   if(e.data.size)chunks.push(e.data);
+  };
+  recorder.onstop=()=>{
+   const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
+   if(audioURL)URL.revokeObjectURL(audioURL);
+   audioURL=URL.createObjectURL(blob);
+   $("audio").src=audioURL;
+   $("audio").style.display="block";
+   stream.getTracks().forEach(t=>t.stop());
+  };
+  recorder.start();
+ }catch(e){
+  setStatus("Microfono non autorizzato. Consenti l'accesso al microfono nel browser.");
+ }
+}
+
+function stopRecording(){
+ if(recognition){
+  try{recognition.stop();}catch(e){}
+ }
+ if(recorder&&recorder.state!=="inactive")recorder.stop();
+ $("record").disabled=false;
+ $("stop").disabled=true;
+ $("compare").disabled=!transcript;
+ setStatus("Registrazione terminata. Puoi riascoltare la tua voce.");
+}
+
+function normalize(s){
+ return s.toLowerCase().normalize("NFD")
+ .replace(/[\u0300-\u036f]/g,"")
+ .replace(/[^\p{L}\p{N}\s']/gu," ")
+ .replace(/\s+/g," ").trim();
+}
+
+function distance(a,b){
+ const row=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){
+  let previous=row[0];
+  row[0]=i;
+  for(let j=1;j<=b.length;j++){
+   const old=row[j];
+   row[j]=Math.min(row[j]+1,row[j-1]+1,previous+(a[i-1]===b[j-1]?0:1));
+   previous=old;
+  }
+ }
+ return row[b.length];
+}
+
+function compare(){
+ if(!transcript.trim()){
+  setStatus("Non è stata riconosciuta alcuna frase. Riprova.");
+  return;
+ }
+ const expected=normalize(exercises[index].text);
+ const actual=normalize(transcript);
+ const score=Math.max(0,Math.round((1-distance(expected,actual)/Math.max(expected.length,actual.length,1))*100));
+ $("score").textContent=score+"%";
+ $("feedback").textContent=score>=95?
+ "La trascrizione è molto vicina al modello. Ora riascolta la tua pronuncia.":
+ "Confronta il testo riconosciuto con il modello e prova di nuovo lentamente.";
+}
+
+$("speak").addEventListener("click",speak);
+$("record").addEventListener("click",startRecording);
+$("stop").addEventListener("click",stopRecording);
+$("compare").addEventListener("click",compare);
+$("next").addEventListener("click",()=>{
+ const list=filtered();
+ const pos=list.findIndex(x=>x.i===index);
+ index=list[(pos+1)%list.length].i;
+ render();
+ setStatus("Nuovo esercizio. Ascolta il modello e poi ripeti la frase.");
+});
+$("category").addEventListener("change",()=>{
+ index=filtered()[0].i;
+ render();
+});
+
+$("compat").textContent=
+ (window.SpeechRecognition||window.webkitSpeechRecognition?
+ "Riconoscimento vocale disponibile nel browser. ":"Riconoscimento vocale non supportato. ")+
+ (navigator.mediaDevices&&navigator.mediaDevices.getUserMedia?
+ "Registrazione audio disponibile.":"Registrazione audio non disponibile.");
+
+render();
+</script>
+</body>
+</html>
